@@ -82,7 +82,13 @@ namespace SourceMovieMakerHost
                         }
 
                         if (message is Error)
+                        {
                             lastError = message.GetType().Name;
+                            var known = message as KnownExitCodeError;
+                            if (known != null) lastError += " exit=" + known.ThreadExitCode;
+                            var winapi = message as WinApiError;
+                            if (winapi != null) lastError += " win32=" + winapi.GetLastError;
+                        }
 
                         var injectResponse = message as InjectResponse;
                         if (injectResponse == null)

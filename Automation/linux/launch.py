@@ -102,6 +102,10 @@ def main(argv: list[str]) -> int:
     print(f"host    : {host}")
     print(f"cmdline : {command_line}", flush=True)
 
+    mvm_proton.ensure_mono(steam, compat, proton)
+    if mvm_proton.ensure_library_folders(compat, mvm_proton.library_folders(steam)):
+        print("Updated the prefix's steamapps/libraryfolders.vdf with Z: library paths.")
+
     process = subprocess.Popen(host_args, env=env, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     started = time.monotonic()

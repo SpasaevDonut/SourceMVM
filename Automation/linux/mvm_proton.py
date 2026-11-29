@@ -128,6 +128,61 @@ def describe(steam: Path, game: Path, library: Path, compat: Path, proton: Path)
     )
 
 
+WINE_MONO_VERSION = "11.3.0"
+
+
+def ensure_mono(steam: Path, compat: Path, proton: Path) -> bool:
+    """Install Wine Mono into the prefix when .NET Framework is missing.
+
+    Both the launcher host and the HLAE injector are .NET Framework 4.x binaries.
+    Proton ships Wine Mono in its distribution but does not install it into an
+    existing prefix, so `proton runinprefix` alone leaves `mscoree` without a
+    runtime and the host exits silently. Returns True when it installed it now.
+    """
+    if (compat / "pfx" / "drive_c" / "windows" / "mono").is_dir():
+        return False
+
+    tools = Path(__file__).resolve().parents[2] / "build" / "tools"
+    tools.mkdir(parents=True, exist_ok=True)
+    msi = tools / f"wine-mono-{WINE_MONO_VERSION}-x86.msi"
+    if not msi.is_file():
+        import urllib.request
+        url = f"https://dl.winehq.org/wine/wine-mono/{WINE_MONO_VERSION}/wine-mono-{WINE_MONO_VERSION}-x86.msi"
+        print(f"Wine Mono is missing; downloading {url}")
+        urllib.request.urlretrieve(url, msi)
+
+    print(f"Installing Wine Mono {WINE_MONO_VERSION} into {compat}/pfx ...")
+    env = proton_env(steam, compat)
+    command = [str(proton / "proton"), "runinprefix", "msiexec", "/i", z_path(msi), "/qn"]
+    import subprocess
+    subprocess.run(command, env=env, check=True)
+    return True
+
+
+def ensure_library_folders(compat: Path, libraries: list[Path]) -> bool:
+    """Write the Windows-side library list the hook reads.
+
+    MapData, workshop and demo discovery read HKCU\\Software\\Valve\\Steam
+    SteamPath, then steamapps\\libraryfolders.vdf. Inside the prefix that file
+    exists but only lists the Steam root, and the hook cannot follow POSIX paths.
+    Rewriting it with Z: paths keeps map data and workshop maps discoverable.
+    Returns True when it changed the file.
+    """
+    steamapps = compat / "pfx" / "drive_c" / "Program Files (x86)" / "Steam" / "steamapps"
+    if not steamapps.is_dir():
+        return False
+    entries = []
+    for index, library in enumerate(libraries):
+        windows = z_path(library).replace("\\", "\\\\")
+        entries.append(f'\t"{index}"\n\t{{\n\t\t"path"\t\t"{windows}"\n\t}}\n')
+    content = '"LibraryFolders"\n{\n' + "".join(entries) + "}\n"
+    vdf = steamapps / "libraryfolders.vdf"
+    if vdf.is_file() and vdf.read_text(encoding="utf-8", errors="replace") == content:
+        return False
+    vdf.write_text(content, encoding="utf-8")
+    return True
+
+
 if __name__ == "__main__":
     steam = steam_root()
     game, library = game_dir(steam)
