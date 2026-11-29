@@ -49,7 +49,6 @@ jobs:
       - name: Tool versions
         run: |
           cmake --version | Select-Object -First 1
-          (Get-Command cl).Source
           rustc --version
           cargo --version
           go version

@@ -9,6 +9,7 @@ they disagree, follow the intent, then update the implementation and the documen
 | Area | Maintained document |
 | --- | --- |
 | Cloning, building and launching on a new machine | [`collaborator-setup.md`](setup/collaborator-setup.md) |
+| Running the Windows hook under Proton on Linux | [`linux/README.md`](linux/README.md) |
 | First local launch | [`local-quickstart.md`](features/local-quickstart.md) |
 | Onboarding tutorial (Clippy prototype, `mvm_onboarding`) | [`filmmaker_onboarding.md`](features/filmmaker_onboarding.md) |
 | Build and repository layout | [`../BUILDING.md`](../BUILDING.md), [`../CONTENTS.md`](../CONTENTS.md), [`../CLAUDE.md`](../CLAUDE.md) |
