@@ -199,11 +199,17 @@ namespace SourceMovieMakerHost
             RequireFile(options.InjectorPath, "injector.exe");
             RequireFile(Path.Combine(options.SteamPath, "steam.exe"), "Steam client executable");
             RequireFile(Path.Combine(options.SteamPath, "steamclient64.dll"), "Steamworks client library");
-            System.Diagnostics.Process[] steamProcesses = System.Diagnostics.Process.GetProcessesByName("steam");
-            bool steamRunning = steamProcesses.Length > 0;
-            foreach (var process in steamProcesses) process.Dispose();
-            if (!steamRunning)
-                throw new InvalidOperationException("Start Steam and sign in before launching the offline game.");
+            // Under Proton the signed-in client is the native Linux Steam process, which Wine
+            // cannot see, so only the prefix files can be checked here. The game still
+            // authenticates through them.
+            if (!options.Proton)
+            {
+                System.Diagnostics.Process[] steamProcesses = System.Diagnostics.Process.GetProcessesByName("steam");
+                bool steamRunning = steamProcesses.Length > 0;
+                foreach (var process in steamProcesses) process.Dispose();
+                if (!steamRunning)
+                    throw new InvalidOperationException("Start Steam and sign in before launching the offline game.");
+            }
             if (!string.IsNullOrWhiteSpace(options.DebugHelperPath))
                 RequireFile(options.DebugHelperPath, "the optional debug helper DLL");
             if (string.IsNullOrWhiteSpace(options.SteamPath) || !Directory.Exists(options.SteamPath))
@@ -232,6 +238,9 @@ namespace SourceMovieMakerHost
             // its interception asynchronously and keeps the old 2 s unless --settle-ms says otherwise.
             public int SettleMilliseconds { get; private set; }
             public uint WatchStartupMilliseconds { get; private set; }
+            // Set by --proton: the game runs in a Wine prefix, so the Steam client is the native
+            // Linux process and the Windows process check in Validate() cannot pass.
+            public bool Proton { get; private set; }
 
             public void ResolveSteamPath()
             {
@@ -264,6 +273,13 @@ namespace SourceMovieMakerHost
                 for (int index = 0; index < args.Length; index++)
                 {
                     string name = args[index];
+                    // Bare switches first: they have no value, so the pair skip below would
+                    // swallow the next argument for a real option.
+                    if (string.Equals(name, "--proton", StringComparison.OrdinalIgnoreCase))
+                    {
+                        options.Proton = true;
+                        continue;
+                    }
                     if (!name.StartsWith("-", StringComparison.Ordinal) || index + 1 >= args.Length)
                         continue;
                     values[name] = args[++index];

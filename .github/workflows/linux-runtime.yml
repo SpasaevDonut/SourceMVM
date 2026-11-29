@@ -1,0 +1,118 @@
+# Builds the CS2 hook on Windows and publishes the staged runtime as a downloadable
+# artifact, for running the game under Proton on Linux.
+#
+# The Linux cross build cannot execute the Windows build tools that generate shader
+# assets (ShaderBuilder, EnvironmentShaderBuilder), so the runtime is built where those
+# tools run natively and copied to the Linux machine:
+#
+#   gh run download --repo <owner>/SourceMVM --name sourcemvm-runtime --dir build/artifact
+#   Automation/linux/launch.py
+#
+# This is a development artifact, not a release: no tag, no latest.yml, nothing published.
+
+name: Linux runtime artifact
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "linux-runtime"
+      - "feat/linux-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime:
+    runs-on: windows-2022
+    timeout-minutes: 300
+    env:
+      PRESET: x64-source2-release
+      NATIVE_JOBS: 4
+      CARGO_BUILD_JOBS: 2
+      BUNDLE: build/x64-source2-release/AfxHookSource2/Release/environment-shaders
+      STAGE: build/source2-release
+    steps:
+      # Some osu! easter-egg asset paths exceed Windows' 260-character limit.
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      - name: Update submodules
+        run: git submodule update --init --recursive
+
+      - name: Tool versions
+        run: |
+          cmake --version | Select-Object -First 1
+          (Get-Command cl).Source
+          rustc --version
+          cargo --version
+          go version
+          node --version
+
+      # A cold bundle takes roughly an hour. Every entry is keyed on source, macros,
+      # entry point, profile, flags and the compiler DLL, so stale entries are rebuilt.
+      - name: Restore the environment shader bundle
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BUNDLE }}
+          key: envshaders-v1-${{ runner.os }}-${{ hashFiles('AfxHookSource2/Filmmaker/Environment/**') }}
+          restore-keys: envshaders-v1-${{ runner.os }}-
+
+      - name: Configure
+        run: cmake --preset $env:PRESET
+
+      # advancedfx is AfxHookSource2 + injector; the Go helpers are ALL targets.
+      - name: Build the hook and helpers
+        run: |
+          cmake --build --preset $env:PRESET --parallel $env:NATIVE_JOBS --target advancedfx FilmmakerDemoInfoHelper FilmmakerDemoKeyframesHelper
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage the runtime
+        run: |
+          cmake --install build/$env:PRESET --config Release --prefix $env:STAGE --component x64-runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install build/$env:PRESET --config Release --prefix $env:STAGE --component x64-source2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The in-game recorder spawns ffmpeg.exe; a Windows build runs under the same
+      # Proton prefix. It falls back to CPU x264 because Proton has no NVENC DLL.
+      - name: Add FFmpeg
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "ffmpeg.zip"
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
+          $dest = Join-Path $env:STAGE "bin/ffmpeg"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "ffmpeg") -Force
+          $root = Get-ChildItem (Join-Path $env:RUNNER_TEMP "ffmpeg") -Directory | Select-Object -First 1
+          Copy-Item "$($root.FullName)/bin" "$dest/bin" -Recurse
+
+      - name: Check the staged layout
+        run: |
+          $required = @(
+            "$env:STAGE/bin/x64/AfxHookSource2.dll",
+            "$env:STAGE/bin/x64/injector.exe",
+            "$env:STAGE/bin/x64/AfxHook.dat",
+            "$env:STAGE/bin/resources/CHANGELOG.md",
+            "$env:STAGE/bin/x64/environment-shaders/ready.stamp",
+            "$env:STAGE/bin/ffmpeg/bin/ffmpeg.exe"
+          )
+          $missing = $required | Where-Object { -not (Test-Path $_) }
+          if ($missing) { $missing | ForEach-Object { Write-Error "missing: $_" }; exit 1 }
+          Get-ChildItem "$env:STAGE/bin/x64" | Select-Object Name, Length
+
+      - name: Package
+        run: Compress-Archive -Path "$env:STAGE/bin/*" -DestinationPath "sourcemvm-runtime.zip" -Force
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: sourcemvm-runtime
+          path: sourcemvm-runtime.zip
+          if-no-files-found: error
+          retention-days: 14
