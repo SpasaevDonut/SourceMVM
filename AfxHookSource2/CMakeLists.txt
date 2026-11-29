@@ -190,6 +190,13 @@ endif()
 
 add_library(${PROJECT_NAME} MODULE)
 
+# The bundle compiles ~100 HLSL programs through D3DCompile and takes about an
+# hour on a cold 4-vCPU machine, which makes a hook-only development build slow.
+# Turn it off to skip the bundle; environment and relight features then fall back
+# to runtime compilation and their first use is slower.
+option(AFX_ENVIRONMENT_SHADERS "Build the bundled environment shader cache" ON)
+
+if(AFX_ENVIRONMENT_SHADERS)
 # Ship the exact runtime inputs as validated bytecode, avoiding a cold compile
 # on the first frame. Runtime compilation remains the fallback for stale bundles.
 add_executable(EnvironmentShaderBuilder ../Automation/tools/prepare-environment-shaders.cpp)
@@ -211,6 +218,7 @@ install(CODE "file(REMOVE_RECURSE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/x
 install(DIRECTORY "${ENVIRONMENT_SHADER_BUNDLE}/"
     DESTINATION "bin/x64/environment-shaders" COMPONENT x64-source2
     FILES_MATCHING PATTERN "*.cso")
+endif()
 
 add_dependencies(${PROJECT_NAME}
     OpenEXR

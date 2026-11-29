@@ -36,6 +36,10 @@ jobs:
       CARGO_BUILD_JOBS: 2
       BUNDLE: build/x64-source2-release/AfxHookSource2/Release/environment-shaders
       STAGE: build/source2-release
+      # A branch whose name ends in -fast produces a UI/demo runtime without the
+      # ~1 hour environment shader bundle. Environment and relight features then
+      # compile their shaders at first use instead of loading bundled bytecode.
+      AFX_ENVIRONMENT_SHADERS: ${{ endsWith(github.ref_name, '-fast') && 'OFF' || 'ON' }}
     steps:
       # Some osu! easter-egg asset paths exceed Windows' 260-character limit.
       - name: Enable long paths
@@ -64,7 +68,7 @@ jobs:
           restore-keys: envshaders-v1-${{ runner.os }}-
 
       - name: Configure
-        run: cmake --preset $env:PRESET
+        run: cmake --preset $env:PRESET -DAFX_ENVIRONMENT_SHADERS=$env:AFX_ENVIRONMENT_SHADERS
 
       # advancedfx is AfxHookSource2 + injector; the Go helpers are ALL targets.
       - name: Build the hook and helpers
@@ -98,9 +102,13 @@ jobs:
             "$env:STAGE/bin/x64/injector.exe",
             "$env:STAGE/bin/x64/AfxHook.dat",
             "$env:STAGE/bin/resources/CHANGELOG.md",
-            "$env:STAGE/bin/x64/environment-shaders/ready.stamp",
             "$env:STAGE/bin/ffmpeg/bin/ffmpeg.exe"
           )
+          if ($env:AFX_ENVIRONMENT_SHADERS -eq 'ON') {
+            $required += "$env:STAGE/bin/x64/environment-shaders/ready.stamp"
+          } else {
+            Write-Host "Environment shader bundle skipped for this -fast build."
+          }
           $missing = $required | Where-Object { -not (Test-Path $_) }
           if ($missing) { $missing | ForEach-Object { Write-Error "missing: $_" }; exit 1 }
           Get-ChildItem "$env:STAGE/bin/x64" | Select-Object Name, Length
