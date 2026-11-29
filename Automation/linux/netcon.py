@@ -32,22 +32,27 @@ def send(port: int, commands: list[str], read_seconds: float = 0.75) -> str:
     return b"".join(chunks).decode("utf-8", "replace")
 
 
-def wait_ready(port: int, timeout_seconds: float = 90.0) -> str | None:
-    """Poll until `mirv_filmmaker health` answers, or return None on timeout.
+def wait_ready(port: int, timeout_seconds: float = 90.0) -> str:
+    """Poll until `mirv_filmmaker health` answers.
 
     The port opening is not enough: the engine owns the listener, and the hook
-    only answers once its pumps are installed.
+    only answers once its pumps are installed. A hook that loaded but failed a
+    pattern scan answers with an error instead, so that reply is raised with the
+    timeout rather than discarded.
     """
     deadline = time.monotonic() + timeout_seconds
+    last = ""
     while time.monotonic() < deadline:
         try:
             reply = send(port, ["mirv_filmmaker health"], read_seconds=0.9)
         except OSError:
             reply = ""
+        if reply.strip():
+            last = reply.strip()
         if "mirv_filmmaker health:" in reply and "render pump" in reply:
             return reply
         time.sleep(0.5)
-    return None
+    raise TimeoutError(last or "the netcon port never answered")
 
 
 def main(argv: list[str]) -> int:

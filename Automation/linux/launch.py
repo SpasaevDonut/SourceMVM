@@ -119,9 +119,11 @@ def main(argv: list[str]) -> int:
             return 0
 
         print(f"Waiting for netcon on 127.0.0.1:{args.port} ...", flush=True)
-        reply = netcon.wait_ready(args.port, args.ready_timeout)
-        if reply is None:
-            print(f"CS2 did not answer on netcon within {args.ready_timeout:.0f}s.", file=sys.stderr)
+        try:
+            reply = netcon.wait_ready(args.port, args.ready_timeout)
+        except TimeoutError as error:
+            print(f"CS2 did not become ready within {args.ready_timeout:.0f}s.", file=sys.stderr)
+            print(f"Last netcon answer: {error}", file=sys.stderr)
             return 1
         elapsed = time.monotonic() - started
         print(f"Hook answered after {elapsed:.1f}s.")
